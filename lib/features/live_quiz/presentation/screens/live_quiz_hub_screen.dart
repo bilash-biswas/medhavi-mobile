@@ -1,24 +1,122 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/localization/app_strings.dart';
+import '../../../../core/services/preferences_service.dart';
 import '../controllers/live_quiz_controller.dart';
+import '../../data/datasources/live_room_remote_datasource.dart';
+import 'package:medhavi_mobile/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:medhavi_mobile/features/notifications/presentation/controllers/notifications_controller.dart';
 import 'package:medhavi_mobile/features/analytics/presentation/controllers/analytics_controller.dart';
 
-class LiveQuizHubScreen extends ConsumerWidget {
+class LiveQuizHubScreen extends ConsumerStatefulWidget {
   const LiveQuizHubScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LiveQuizHubScreen> createState() => _LiveQuizHubScreenState();
+}
+
+class _LiveQuizHubScreenState extends ConsumerState<LiveQuizHubScreen> {
+  final TextEditingController _pinController = TextEditingController();
+  bool _isBusy = false;
+
+  @override
+  void dispose() {
+    _pinController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleHostRoom() async {
+    var user = ref.read(currentUserProvider);
+    user ??=
+        await ref.read(authControllerProvider.notifier).ensureAuthenticated();
+    if (user == null || user.isAnonymous) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('লাইভ রুম হোস্ট করতে অনুগ্রহ করে সাইন ইন করুন।'),
+          ),
+        );
+      }
+      return;
+    }
+
+    setState(() => _isBusy = true);
+    try {
+      final roomId =
+          await ref.read(liveRoomRemoteDataSourceProvider).createRoom(
+                hostId: user.uid,
+                hostName: user.displayName ?? 'বিসিএস প্রার্থী',
+              );
+      if (mounted) {
+        context.push('/live-quiz/room/$roomId');
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('রুম তৈরি ব্যর্থ হয়েছে: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _handleJoinRoom() async {
+    final code = _pinController.text.trim();
+    if (code.length < 4) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('সঠিক ৬-অক্ষরের রুম পিন লিখুন।')),
+      );
+      return;
+    }
+
+    var user = ref.read(currentUserProvider);
+    user ??=
+        await ref.read(authControllerProvider.notifier).ensureAuthenticated();
+    if (user == null || user.isAnonymous) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('লাইভ রুমে যোগ দিতে অনুগ্রহ করে সাইন ইন করুন।'),
+          ),
+        );
+      }
+      return;
+    }
+
+    setState(() => _isBusy = true);
+    try {
+      final roomId =
+          await ref.read(liveRoomRemoteDataSourceProvider).joinRoomByCode(
+                code: code,
+                uid: user.uid,
+                displayName: user.displayName ?? 'বিসিএস প্রার্থী',
+              );
+      if (mounted) {
+        context.push('/live-quiz/room/$roomId');
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Scaffold(
-      backgroundColor: isDark ? AppColors.backgroundDark : const Color(0xFFF8FAFC),
+      backgroundColor:
+          isDark ? AppColors.backgroundDark : const Color(0xFFF8FAFC),
       appBar: AppBar(
         title: Text(
           AppStrings.tr(ref, 'live_quiz_title'),
@@ -28,7 +126,7 @@ class LiveQuizHubScreen extends ConsumerWidget {
       body: RefreshIndicator(
         color: AppColors.primary,
         onRefresh: () async {
-          HapticFeedback.mediumImpact();
+          PreferencesService.mediumHaptic();
           await Future.wait([
             ref.read(analyticsControllerProvider.notifier).refreshStats(),
             ref.read(notificationsControllerProvider.notifier).refresh(),
@@ -38,240 +136,264 @@ class LiveQuizHubScreen extends ConsumerWidget {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
           child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 1. Featured Live Mega Exam Card
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFFDC2626), Color(0xFF991B1B)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(24),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.red.withValues(alpha: 0.3),
-                    blurRadius: 16,
-                    offset: const Offset(0, 8),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 1. Real-Time Multiplayer Quiz Room (Synced with Web liveRooms)
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF4F46E5), Color(0xFF312E81)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
                   ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(LucideIcons.radio, size: 12, color: Colors.red),
-                            SizedBox(width: 5),
-                            Text(
-                              'LIVE NOW',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w900,
-                                color: Colors.red,
-                                letterSpacing: 1,
+                  borderRadius: BorderRadius.circular(24),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.primary.withValues(alpha: 0.25),
+                      blurRadius: 16,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(LucideIcons.users,
+                              size: 12, color: Colors.white),
+                          SizedBox(width: 5),
+                          Text(
+                            'MULTIPLAYER ARENA • WEB SYNC',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'লাইভ কুইজ রুম (বন্ধুদের সাথে ব্যাটল)',
+                      style: GoogleFonts.hindSiliguri(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'নতুন রুম তৈরি করে ৬-অক্ষরের পিন শেয়ার করুন অথবা পিন দিয়ে ওয়েব/মোবাইল রুমে সরাসরি যোগ দিন।',
+                      style: GoogleFonts.hindSiliguri(
+                        fontSize: 12,
+                        color: Colors.white.withValues(alpha: 0.9),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _pinController,
+                            textCapitalization: TextCapitalization.characters,
+                            maxLength: 8,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: 2,
+                            ),
+                            decoration: InputDecoration(
+                              counterText: '',
+                              hintText: 'রুম পিন (যেমন: BCS892)',
+                              hintStyle: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.65),
+                                fontSize: 13,
+                                letterSpacing: 0,
+                              ),
+                              filled: true,
+                              fillColor: Colors.black.withValues(alpha: 0.25),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12),
+                                borderSide: BorderSide.none,
                               ),
                             ),
-                          ],
+                          ),
                         ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.3),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(LucideIcons.users, size: 12, color: Colors.white),
-                            SizedBox(width: 5),
-                            Text(
-                              '১,২৮০ জন প্রার্থী',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: Colors.white,
-                                fontWeight: FontWeight.bold,
-                              ),
+                        const SizedBox(width: 10),
+                        ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.white,
+                            foregroundColor: AppColors.primary,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
                             ),
-                          ],
+                          ),
+                          onPressed: _isBusy ? null : _handleJoinRoom,
+                          child: Text(
+                            'যোগ দিন',
+                            style: GoogleFonts.hindSiliguri(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-
-                  Text(
-                    '৪৭তম বিসিএস মেগা মডেল টেস্ট - ০১',
-                    style: GoogleFonts.hindSiliguri(
-                      fontSize: 20,
-                      fontWeight: FontWeight.bold,
-                      color: Colors.white,
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 4),
-
-                  Text(
-                    'সম্পূর্ণ ২০০ নম্বরের পূর্ণাঙ্গ প্রিলিমিনারি পরীক্ষা। নেগেটিভ মার্কিং: -০.৫০',
-                    style: GoogleFonts.hindSiliguri(
-                      fontSize: 12,
-                      color: Colors.white.withValues(alpha: 0.9),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-
-                  SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: const Color(0xFFDC2626),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 46,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: Colors.white54),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
                         ),
-                      ),
-                      icon: const Icon(LucideIcons.playCircle, size: 18),
-                      label: Text(
-                        'এখনই লাইভ পরীক্ষায় অংশ নিন',
-                        style: GoogleFonts.hindSiliguri(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
+                        icon: const Icon(LucideIcons.plusCircle, size: 18),
+                        label: Text(
+                          _isBusy
+                              ? 'রুম প্রস্তুত হচ্ছে...'
+                              : 'নতুন লাইভ রুম হোস্ট করুন (১০ প্রশ্ন)',
+                          style: GoogleFonts.hindSiliguri(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
+                        onPressed: _isBusy ? null : _handleHostRoom,
                       ),
-                      onPressed: () {
-                        ref
-                            .read(liveQuizControllerProvider.notifier)
-                            .startQuiz(durationSeconds: 300);
-                        context.push('/live-quiz/exam');
-                      },
                     ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-
-            // 2. Speed Drill Card
-            Text(
-              'দ্রুত কুইজ ও স্পিড ড্রিল',
-              style: GoogleFonts.hindSiliguri(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 10),
-
-            _QuizFormatCard(
-              title: AppStrings.tr(ref, 'speed_drill'),
-              subtitle: '৫টি বাছাইকৃত প্রশ্ন • ৫ মিনিট • তাত্ক্ষণিক সমাধান ও KaTeX ব্যাখ্যা',
-              icon: LucideIcons.zap,
-              badge: 'জনপ্রিয়',
-              gradientColors: const [Color(0xFF0EA5E9), Color(0xFF0284C7)],
-              isDark: isDark,
-              onTap: () {
-                ref
-                    .read(liveQuizControllerProvider.notifier)
-                    .startQuiz(durationSeconds: 300);
-                context.push('/live-quiz/exam');
-              },
-            ),
-            const SizedBox(height: 12),
-
-            _QuizFormatCard(
-              title: 'গাণিতিক যুক্তি স্পিড চ্যালেঞ্জ',
-              subtitle: '১০টি সমীকরণ ও বীজগণিত সূত্র • KaTeX ক্যানভাস • ১০ মিনিট',
-              icon: LucideIcons.binary,
-              badge: 'গণিত স্পেশাল',
-              gradientColors: const [Color(0xFF4F46E5), Color(0xFF3730A3)],
-              isDark: isDark,
-              onTap: () {
-                ref
-                    .read(liveQuizControllerProvider.notifier)
-                    .startQuiz(durationSeconds: 600, subjectId: 'sub_bcs_math');
-                context.push('/live-quiz/exam');
-              },
-            ),
-            const SizedBox(height: 12),
-
-            _QuizFormatCard(
-              title: 'বাংলা সাহিত্য ও ব্যাকরণ চ্যালেঞ্জ',
-              subtitle: 'প্রাচীন, মধ্য ও আধুনিক যুগ • ১৫টি প্রশ্ন • ১২ মিনিট',
-              icon: LucideIcons.bookMarked,
-              badge: 'বাংলা স্পেশাল',
-              gradientColors: const [Color(0xFF10B981), Color(0xFF047857)],
-              isDark: isDark,
-              onTap: () {
-                ref
-                    .read(liveQuizControllerProvider.notifier)
-                    .startQuiz(durationSeconds: 720, subjectId: 'sub_bcs_bangla');
-                context.push('/live-quiz/exam');
-              },
-            ),
-            const SizedBox(height: 24),
-
-            // 3. Quiz Rules Card
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: isDark ? AppColors.cardDark : Colors.white,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: isDark ? AppColors.borderDark : AppColors.borderLight,
+                  ],
                 ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(LucideIcons.shieldAlert,
-                          color: Colors.amber, size: 18),
-                      const SizedBox(width: 8),
-                      Text(
-                        'বিসিএস লাইভ কুইজ নির্দেশিকা',
-                        style: GoogleFonts.hindSiliguri(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '• প্রতিটি সঠিক উত্তরের জন্য ১ নম্বর যোগ হবে।\n'
-                    '• ভুল উত্তরের জন্য ০.৫০ নম্বর কাটা যাবে (অফিসিয়াল বিসিএস সিলেবাস)।\n'
-                    '• সময় শেষ হলে স্বয়ংক্রিয়ভাবে খাতা সাবমিট হয়ে যাবে।\n'
-                    '• পরীক্ষা শেষে বিস্তারিত ব্যাখ্যা ও ভুল বিশ্লেষণ স্কোরকার্ডে প্রদর্শিত হবে।',
-                    style: GoogleFonts.hindSiliguri(
-                      fontSize: 12,
-                      color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
-                      height: 1.5,
-                    ),
-                  ),
-                ],
+              const SizedBox(height: 24),
+
+              // 2. Solo Speed Drills & Model Tests
+              Text(
+                'দ্রুত কুইজ ও স্পিড ড্রিল (সোলো মডেল টেস্ট)',
+                style: GoogleFonts.hindSiliguri(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
-            ),
-            const SizedBox(height: 20),
-          ],
+              const SizedBox(height: 10),
+
+              _QuizFormatCard(
+                title: AppStrings.tr(ref, 'speed_drill'),
+                subtitle:
+                    '৫টি ভেরিফাইড বিসিএস প্রশ্ন • ৫ মিনিট • তাৎক্ষণিক সমাধান ও KaTeX ব্যাখ্যা',
+                icon: LucideIcons.zap,
+                badge: 'দ্রুত অনুশীলন',
+                gradientColors: const [Color(0xFF0EA5E9), Color(0xFF0284C7)],
+                isDark: isDark,
+                onTap: () {
+                  ref
+                      .read(liveQuizControllerProvider.notifier)
+                      .startQuiz(durationSeconds: 300);
+                  context.push('/live-quiz/exam');
+                },
+              ),
+              const SizedBox(height: 12),
+
+              _QuizFormatCard(
+                title: 'গাণিতিক যুক্তি স্পিড চ্যালেঞ্জ',
+                subtitle: '১০টি ভেরিফাইড গণিত ও বীজগণিত প্রশ্ন • ১০ মিনিট • KaTeX ক্যানভাস',
+                icon: LucideIcons.binary,
+                badge: 'গণিত স্পেশাল',
+                gradientColors: const [Color(0xFF4F46E5), Color(0xFF3730A3)],
+                isDark: isDark,
+                onTap: () {
+                  ref
+                      .read(liveQuizControllerProvider.notifier)
+                      .startQuiz(durationSeconds: 600, subjectId: 'sub_bcs_math');
+                  context.push('/live-quiz/exam');
+                },
+              ),
+              const SizedBox(height: 12),
+
+              _QuizFormatCard(
+                title: 'বাংলা সাহিত্য ও ব্যাকরণ চ্যালেঞ্জ',
+                subtitle: '১০টি ভেরিফাইড বাংলা প্রশ্ন • ১২ মিনিট • নেগেটিভ মার্কিং সহ',
+                icon: LucideIcons.bookMarked,
+                badge: 'বাংলা স্পেশাল',
+                gradientColors: const [Color(0xFF10B981), Color(0xFF047857)],
+                isDark: isDark,
+                onTap: () {
+                  ref
+                      .read(liveQuizControllerProvider.notifier)
+                      .startQuiz(durationSeconds: 720, subjectId: 'sub_bcs_bangla');
+                  context.push('/live-quiz/exam');
+                },
+              ),
+              const SizedBox(height: 24),
+
+              // 3. Quiz Rules Card
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: isDark ? AppColors.cardDark : Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: isDark ? AppColors.borderDark : AppColors.borderLight,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(LucideIcons.shieldAlert,
+                            color: Colors.amber, size: 18),
+                        const SizedBox(width: 8),
+                        Text(
+                          'বিসিএস লাইভ কুইজ নির্দেশিকা',
+                          style: GoogleFonts.hindSiliguri(
+                            fontSize: 14,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '• সোলো স্পিড ড্রিলে প্রতিটি সঠিক উত্তরের জন্য +১ এবং ভুল উত্তরের জন্য -০.৫০ কাটা যাবে।\n'
+                      '• মাল্টিপ্লেয়ার লাইভ রুমে সঠিক উত্তর ও গতির ভিত্তিতে প্রতি প্রশ্নে সর্বোচ্চ ১০০০ পয়েন্ট অর্জিত হয়।\n'
+                      '• সময় শেষ হলে স্বয়ংক্রিয়ভাবে খাতা সাবমিট ও ফলাফল প্রদর্শিত হবে।',
+                      style: GoogleFonts.hindSiliguri(
+                        fontSize: 12,
+                        color: isDark
+                            ? AppColors.textSecondaryDark
+                            : AppColors.textSecondaryLight,
+                        height: 1.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
   }
 }
 
@@ -358,7 +480,9 @@ class _QuizFormatCard extends StatelessWidget {
                   subtitle,
                   style: GoogleFonts.hindSiliguri(
                     fontSize: 11,
-                    color: isDark ? AppColors.textSecondaryDark : AppColors.textSecondaryLight,
+                    color: isDark
+                        ? AppColors.textSecondaryDark
+                        : AppColors.textSecondaryLight,
                   ),
                 ),
                 const SizedBox(height: 10),

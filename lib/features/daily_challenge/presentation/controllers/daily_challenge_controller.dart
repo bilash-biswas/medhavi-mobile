@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:medhavi_mobile/core/services/preferences_service.dart';
 import 'package:medhavi_mobile/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:medhavi_mobile/features/question_bank/domain/entities/question_entity.dart';
 import 'package:medhavi_mobile/features/daily_challenge/data/datasources/daily_challenge_remote_datasource.dart';
@@ -104,8 +104,8 @@ class DailyChallengeController extends Notifier<DailyChallengeState> {
   }
 
   String _getTodayDateStr() {
-    final now = DateTime.now();
-    return '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    final bstNow = DateTime.now().toUtc().add(const Duration(hours: 6));
+    return '${bstNow.year.toString().padLeft(4, '0')}-${bstNow.month.toString().padLeft(2, '0')}-${bstNow.day.toString().padLeft(2, '0')}';
   }
 
   Future<void> init() async {
@@ -173,7 +173,7 @@ class DailyChallengeController extends Notifier<DailyChallengeState> {
 
   void selectAnswer(String questionId, String optionId) {
     if (state.selectedAnswers.containsKey(questionId)) return; // already answered
-    HapticFeedback.lightImpact();
+    PreferencesService.lightHaptic();
 
     final nextAnswers = Map<String, String>.from(state.selectedAnswers);
     nextAnswers[questionId] = optionId;
@@ -182,14 +182,14 @@ class DailyChallengeController extends Notifier<DailyChallengeState> {
 
   void nextQuestion() {
     if (state.currentIndex < state.questions.length - 1) {
-      HapticFeedback.selectionClick();
+      PreferencesService.selectionHaptic();
       state = state.copyWith(currentIndex: state.currentIndex + 1);
     }
   }
 
   void previousQuestion() {
     if (state.currentIndex > 0) {
-      HapticFeedback.selectionClick();
+      PreferencesService.selectionHaptic();
       state = state.copyWith(currentIndex: state.currentIndex - 1);
     }
   }
@@ -197,7 +197,12 @@ class DailyChallengeController extends Notifier<DailyChallengeState> {
   Future<void> finishChallenge() async {
     _timer?.cancel();
     state = state.copyWith(isCompleted: true);
-    HapticFeedback.mediumImpact();
+    PreferencesService.mediumHaptic();
+
+    // Prevent score/streak resubmission when reviewing via 'Practice Again'
+    if (state.alreadyCompletedToday) {
+      return;
+    }
 
     final uid = _userId;
     if (uid == null) {
@@ -209,6 +214,7 @@ class DailyChallengeController extends Notifier<DailyChallengeState> {
       final isCorrect = selected == q.correctOptionId;
       return {
         'questionId': q.id,
+        'subjectId': q.subjectId,
         'selectedOptionId': selected,
         'correctOptionId': q.correctOptionId,
         'isCorrect': isCorrect,
@@ -226,6 +232,8 @@ class DailyChallengeController extends Notifier<DailyChallengeState> {
       );
 
       state = state.copyWith(
+        alreadyCompletedToday: true,
+        savedScore: state.score,
         currentStreak: (res['currentStreak'] as num?)?.toInt() ?? 1,
         longestStreak: (res['longestStreak'] as num?)?.toInt() ?? 1,
       );

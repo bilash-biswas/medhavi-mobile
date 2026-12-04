@@ -275,7 +275,7 @@ class PracticeSessionController extends Notifier<PracticeSessionState> {
     final newRevealed = Map<String, bool>.from(state.revealedMap);
     if (state.mode == PracticeMode.instant) {
       newRevealed[qId] = true;
-      _logAnswerStats(qId, optionId, state.currentQuestion!.correctOptionId);
+      _logAnswerStats(state.currentQuestion!, optionId);
     }
 
     state = state.copyWith(
@@ -322,7 +322,7 @@ class PracticeSessionController extends Notifier<PracticeSessionState> {
       for (final q in state.questions) {
         final selected = state.selectedAnswers[q.id];
         if (selected != null) {
-          _logAnswerStats(q.id, selected, q.correctOptionId);
+          _logAnswerStats(q, selected);
         }
       }
     }
@@ -352,9 +352,9 @@ class PracticeSessionController extends Notifier<PracticeSessionState> {
       final snap = await userRef.get();
       final data = snap.data() ?? {};
 
-      final now = DateTime.now();
+      final bstNow = DateTime.now().toUtc().add(const Duration(hours: 6));
       final todayStr =
-          '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+          '${bstNow.year.toString().padLeft(4, '0')}-${bstNow.month.toString().padLeft(2, '0')}-${bstNow.day.toString().padLeft(2, '0')}';
 
       final rawCurrent = data['currentStreak'] ?? data['streak'] ?? 0;
       final storedCurrent =
@@ -374,7 +374,7 @@ class PracticeSessionController extends Notifier<PracticeSessionState> {
           final parsedLast =
               DateTime.tryParse('${lastPracticeDate.trim()}T00:00:00Z');
           if (parsedLast != null) {
-            final todayUtc = DateTime.utc(now.year, now.month, now.day);
+            final todayUtc = DateTime.utc(bstNow.year, bstNow.month, bstNow.day);
             final diffDays = todayUtc.difference(parsedLast).inDays;
             if (diffDays == 1) {
               nextStreak = (storedCurrent < 0 ? 0 : storedCurrent) + 1;
@@ -423,22 +423,28 @@ class PracticeSessionController extends Notifier<PracticeSessionState> {
   }
 
   /// Background async logging to Firestore for mistakes & analytics
-  void _logAnswerStats(String questionId, String selectedOptionId, String correctOptionId) {
+  void _logAnswerStats(QuestionEntity question, String selectedOptionId) {
     final user = ref.read(currentUserProvider);
     if (user == null) return;
 
-    final isCorrect = selectedOptionId == correctOptionId;
+    final isCorrect = selectedOptionId == question.correctOptionId;
     try {
       FirebaseFirestore.instance
           .collection('users')
           .doc(user.uid)
           .collection('questionStats')
-          .doc(questionId)
+          .doc(question.id)
           .set({
-        'questionId': questionId,
+        'questionId': question.id,
+        'subjectId': question.subjectId,
         'selectedOptionId': selectedOptionId,
+        'correctOptionId': question.correctOptionId,
         'isCorrect': isCorrect,
-        'incorrectCount': isCorrect ? 0 : FieldValue.increment(1),
+        'lastOutcome': isCorrect ? 'correct' : 'wrong',
+        'attempts': FieldValue.increment(1),
+        'correctCount': FieldValue.increment(isCorrect ? 1 : 0),
+        'wrongCount': FieldValue.increment(isCorrect ? 0 : 1),
+        'incorrectCount': FieldValue.increment(isCorrect ? 0 : 1),
         'lastAttemptedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
     } catch (e) {

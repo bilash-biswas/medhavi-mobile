@@ -158,6 +158,7 @@ class QuestionBankController extends Notifier<QuestionBankState> {
       final batchCountsFuture = _dataSource.getBatchQuestionCounts(
         examId: state.selectedExamId,
         batchTags: batchTags,
+        allowQueryFallback: false,
       );
 
       // 2. Fetch bookmarks and recorded answers if user is logged in
@@ -173,12 +174,17 @@ class QuestionBankController extends Notifier<QuestionBankState> {
       final subjects = await subjectsFuture;
       final subjectCounts = await countsFuture;
       final batchCounts = await batchCountsFuture;
+      final resolvedAllCount = (subjectCounts['all'] ?? 0) > 0
+          ? subjectCounts['all']!
+          : await _dataSource.getTotalVerifiedQuestionCount(
+              examId: state.selectedExamId,
+            );
 
       state = state.copyWith(
         subjects: subjects,
         subjectCounts: subjectCounts,
         batchCounts: batchCounts,
-        totalMatchingCount: subjectCounts['all'] ?? 0,
+        totalMatchingCount: resolvedAllCount,
         bookmarkedIds: bookmarks,
         userAnswers: answers,
       );
@@ -355,7 +361,20 @@ class QuestionBankController extends Notifier<QuestionBankState> {
     var user = ref.read(currentUserProvider);
     user ??= await ref.read(authControllerProvider.notifier).ensureAuthenticated();
     if (user != null) {
-      await _bookmarksDataSource.saveBookmarkAnswer(user.uid, questionId, optionId);
+      QuestionEntity? matched;
+      for (final q in state.questions) {
+        if (q.id == questionId) {
+          matched = q;
+          break;
+        }
+      }
+      await _bookmarksDataSource.saveBookmarkAnswer(
+        user.uid,
+        questionId,
+        optionId,
+        subjectId: matched?.subjectId,
+        correctOptionId: matched?.correctOptionId,
+      );
     }
   }
 }

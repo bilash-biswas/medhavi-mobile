@@ -3,6 +3,7 @@ import 'package:medhavi_mobile/features/leaderboard/domain/entities/leaderboard_
 import 'package:medhavi_mobile/features/leaderboard/data/datasources/leaderboard_remote_datasource.dart';
 import 'package:medhavi_mobile/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:medhavi_mobile/features/analytics/presentation/controllers/analytics_controller.dart';
+import 'package:medhavi_mobile/core/services/preferences_service.dart';
 
 export 'package:medhavi_mobile/features/leaderboard/data/datasources/leaderboard_remote_datasource.dart'
     show LeaderboardTimeframe;
@@ -51,11 +52,14 @@ class LeaderboardController extends Notifier<LeaderboardState> {
     final realScore =
         (analytics.totalCorrect * 10) + (analytics.streakDays * 20);
 
+    final targetBatchLabel = PreferencesService.formatTargetBatchBn(
+        PreferencesService.targetBatchNotifier.value);
+
     final initialUserEntry = LeaderboardEntry(
       rank: 1,
       userId: user?.uid ?? 'current_user',
       name: userName,
-      targetBatch: '৪৭তম বিসিএস ক্যাডার',
+      targetBatch: targetBatchLabel,
       solvedCount: realSolved,
       score: realScore,
       streakDays: analytics.streakDays,
@@ -112,7 +116,8 @@ class LeaderboardController extends Notifier<LeaderboardState> {
           rank: computedRank,
           userId: user?.uid ?? 'current_user',
           name: userName,
-          targetBatch: '৪৭তম বিসিএস ক্যাডার',
+          targetBatch: PreferencesService.formatTargetBatchBn(
+              PreferencesService.targetBatchNotifier.value),
           solvedCount: realSolved,
           score: realScore,
           streakDays: analytics.streakDays,

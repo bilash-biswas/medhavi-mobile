@@ -10,6 +10,9 @@ import 'package:medhavi_mobile/features/live_quiz/presentation/controllers/live_
 import 'package:medhavi_mobile/features/question_bank/data/datasources/question_remote_datasource.dart';
 import 'package:medhavi_mobile/features/question_bank/domain/entities/question_entity.dart';
 import 'package:medhavi_mobile/features/practice/presentation/controllers/practice_session_controller.dart';
+import 'package:medhavi_mobile/core/components/katex_math_text.dart';
+import 'package:medhavi_mobile/core/services/preferences_service.dart';
+import 'package:medhavi_mobile/features/daily_challenge/presentation/controllers/daily_challenge_controller.dart';
 
 void main() {
   group('BengaliNumeralConverter Tests', () {
@@ -330,6 +333,37 @@ void main() {
       // 1 correct (+1.0) - 1 wrong (-0.5) = 0.50 marks
       expect(session.totalScore, 0.50);
       expect(session.accuracyPercentage, 50);
+    });
+  });
+
+  group('PreferencesService, KaTexMathText & DailyChallenge Parity Tests', () {
+    test('formats target BCS batch labels consistently in Bangla and English', () {
+      expect(PreferencesService.formatTargetBatchBn('47th-bcs'), '৪৭তম বিসিএস ক্যাডার');
+      expect(PreferencesService.formatTargetBatchBn('50th-bcs'), '৫০তম বিসিএস ক্যাডার');
+      expect(PreferencesService.formatTargetBatchEn('48th-bcs'), '48th BCS Cadre Aspirant');
+    });
+
+    test('normalizes LaTeX math inputs without breaking commands like neq or double escapes', () {
+      expect(
+        KaTexMathText.normalizeMathInput(r'যদি $x \neq y$ হয়\nতাহলে \sin{gular}'),
+        "যদি \$x \\neq y\$ হয়\nতাহলে singular",
+      );
+      expect(
+        KaTexMathText.normalizeMathInput(r'90^\circ C তাপমাত্রা'),
+        '90°C তাপমাত্রা',
+      );
+    });
+
+    test('preserves saved official Daily Challenge score when savedScore is present', () {
+      const state = DailyChallengeState(
+        isLoading: false,
+        alreadyCompletedToday: true,
+        isCompleted: true,
+        savedScore: 4,
+        questions: [],
+        selectedAnswers: {},
+      );
+      expect(state.score, 4);
     });
   });
 }

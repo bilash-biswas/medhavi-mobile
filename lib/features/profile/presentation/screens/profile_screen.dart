@@ -8,6 +8,7 @@ import '../../../../core/constants/app_colors.dart';
 import '../../../../core/localization/app_strings.dart';
 import '../../../../core/localization/locale_controller.dart';
 import '../../../../core/theme/theme_controller.dart';
+import '../../../../core/services/preferences_service.dart';
 import 'package:medhavi_mobile/features/auth/presentation/controllers/auth_controller.dart';
 import 'package:medhavi_mobile/features/analytics/presentation/controllers/analytics_controller.dart';
 import 'package:medhavi_mobile/features/bookmarks/presentation/controllers/bookmarks_controller.dart';
@@ -161,16 +162,19 @@ class ProfileScreen extends ConsumerWidget {
                                       const Icon(LucideIcons.award,
                                           size: 12, color: Colors.amber),
                                       const SizedBox(width: 5),
-                                      Text(
-                                        AppStrings.t(
-                                          ref,
-                                          '৪৭তম বিসিএস ক্যাডার প্রত্যাশী',
-                                          '47th BCS Cadre Aspirant',
-                                        ),
-                                        style: const TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.white,
+                                      ValueListenableBuilder<String>(
+                                        valueListenable:
+                                            PreferencesService.targetBatchNotifier,
+                                        builder: (context, batchSlug, _) => Text(
+                                          isBn
+                                              ? '${PreferencesService.formatTargetBatchBn(batchSlug)} প্রত্যাশী'
+                                              : PreferencesService.formatTargetBatchEn(
+                                                  batchSlug),
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.white,
+                                          ),
                                         ),
                                       ),
                                     ],

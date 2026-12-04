@@ -67,7 +67,7 @@ class MainActivity : FlutterActivity() {
                                 @Suppress("DEPRECATION")
                                 packageInfo.versionCode
                             }
-                            val versionName = packageInfo.versionName ?: "1.0.7"
+                            val versionName = packageInfo.versionName ?: "1.0.11"
                             result.success(mapOf(
                                 "versionName" to versionName,
                                 "buildNumber" to buildNumber
@@ -159,7 +159,11 @@ class MainActivity : FlutterActivity() {
                                 setTitle(title)
                                 setDescription("মেধাবী অ্যাপের নতুন সংস্করণ ডাউনলোড হচ্ছে...")
                                 setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                                setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "medhavi-app.apk")
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, "medhavi-app.apk")
+                                } else {
+                                    setDestinationInExternalFilesDir(this@MainActivity, android.os.Environment.DIRECTORY_DOWNLOADS, "medhavi-app.apk")
+                                }
                                 setMimeType("application/vnd.android.package-archive")
                             }
                             val dm = getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager

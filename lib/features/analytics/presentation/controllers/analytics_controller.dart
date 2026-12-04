@@ -98,12 +98,12 @@ class AnalyticsController extends Notifier<AnalyticsState> {
     },
     {
       'id': 'sub_bcs_bd_affairs',
-      'name': 'বাংলাদেশ বিষয়াবলী',
+      'name': 'বাংলাদেশ বিষয়াবলি',
       'nameEn': 'Bangladesh Affairs',
     },
     {
       'id': 'sub_bcs_intl_affairs',
-      'name': 'আন্তর্জাতিক বিষয়াবলী',
+      'name': 'আন্তর্জাতিক বিষয়াবলি',
       'nameEn': 'International Affairs',
     },
     {
@@ -132,6 +132,13 @@ class AnalyticsController extends Notifier<AnalyticsState> {
       'nameEn': 'Ethics, Values & Governance',
     },
   ];
+
+  static String _normalizeSubjectId(String? raw) {
+    if (raw == null || raw.isEmpty) return '';
+    return raw.startsWith('subj_bcs_')
+        ? raw.replaceFirst('subj_bcs_', 'sub_bcs_')
+        : raw;
+  }
 
   @override
   AnalyticsState build() {
@@ -182,25 +189,26 @@ class AnalyticsController extends Notifier<AnalyticsState> {
       final statsSnap = await statsSnapFuture;
 
       final uData = userDoc.data() ?? {};
-      int storedStreak = (uData['currentStreak'] as num?)?.toInt() ?? 0;
+      final int storedStreak = (uData['currentStreak'] as num?)?.toInt() ?? 0;
       int longestStreak = (uData['longestStreak'] as num?)?.toInt() ?? 0;
       final lastPracticeRaw = uData['lastPracticeDate'];
 
       DateTime? lastDate;
       if (lastPracticeRaw is Timestamp) {
-        lastDate = lastPracticeRaw.toDate();
+        lastDate = lastPracticeRaw.toDate().toUtc().add(const Duration(hours: 6));
       } else if (lastPracticeRaw is String) {
         lastDate = DateTime.tryParse(lastPracticeRaw);
       }
 
-      final now = DateTime.now();
-      final todayDay = DateTime(now.year, now.month, now.day);
+      // Canonical Bangladesh Standard Time (UTC+6)
+      final bstNow = DateTime.now().toUtc().add(const Duration(hours: 6));
+      final todayBst = DateTime.utc(bstNow.year, bstNow.month, bstNow.day);
       int effectiveStreak = 0;
       bool practicedToday = false;
 
       if (lastDate != null) {
-        final lastDay = DateTime(lastDate.year, lastDate.month, lastDate.day);
-        final diffDays = todayDay.difference(lastDay).inDays;
+        final lastDay = DateTime.utc(lastDate.year, lastDate.month, lastDate.day);
+        final diffDays = todayBst.difference(lastDay).inDays;
         if (diffDays <= 0) {
           effectiveStreak = storedStreak;
           practicedToday = storedStreak > 0;
@@ -217,41 +225,94 @@ class AnalyticsController extends Notifier<AnalyticsState> {
         longestStreak = effectiveStreak;
       }
 
-      int docTotalSolved =
+      final int docTotalSolved =
           (uData['totalQuestionsAnswered'] as num?)?.toInt() ?? 0;
-      int docTotalCorrect = (uData['totalCorrect'] as num?)?.toInt() ?? 0;
+      final int docTotalCorrect = (uData['totalCorrect'] as num?)?.toInt() ?? 0;
 
-      // Aggregate from questionStats if available
+      // Collect any legacy stats docs missing `subjectId` so we can resolve them in chunks
+      final missingSubQIds = <String>[];
+      for (final d in statsSnap.docs) {
+        final data = d.data();
+        final rawSub = data['subjectId'] as String?;
+        if (rawSub == null || rawSub.isEmpty) {
+          missingSubQIds.add(d.id);
+        }
+      }
+
+      final Map<String, String> resolvedSubjectsByQId = {};
+      for (int i = 0; i < missingSubQIds.length; i += 30) {
+        final end = (i + 30 < missingSubQIds.length)
+            ? i + 30
+            : missingSubQIds.length;
+        final chunk = missingSubQIds.sublist(i, end);
+        try {
+          final qSnap = await _firestore
+              .collection('questions')
+              .where(FieldPath.documentId, whereIn: chunk)
+              .get();
+          for (final qDoc in qSnap.docs) {
+            final sub = _normalizeSubjectId(qDoc.data()['subjectId'] as String?);
+            if (sub.isNotEmpty) {
+              resolvedSubjectsByQId[qDoc.id] = sub;
+            }
+          }
+        } catch (_) {}
+      }
+
       int statSolved = 0;
       int statCorrect = 0;
       int rectifiedCount = 0;
       final List<int> weeklyCounts = [0, 0, 0, 0, 0, 0, 0]; // Mon..Sun
+      final Map<String, ({int solved, int correct})> bySubject = {};
 
       for (final d in statsSnap.docs) {
         final data = d.data();
-        final attempts = (data['attempts'] as num?)?.toInt() ?? 0;
-        final correctCount = (data['correctCount'] as num?)?.toInt() ?? 0;
-        final wrongCount = (data['wrongCount'] as num?)?.toInt() ?? 0;
+        final int rawCorrect = (data['correctCount'] as num?)?.toInt() ??
+            (data['isCorrect'] == true ? 1 : 0);
+        final int rawWrong = (data['wrongCount'] as num?)?.toInt() ??
+            (data['incorrectCount'] as num?)?.toInt() ??
+            (data['isCorrect'] == false ? 1 : 0);
+        final int rawAttempts = (data['attempts'] as num?)?.toInt() ?? 0;
+        final int attempts =
+            rawAttempts > 0 ? rawAttempts : (rawCorrect + rawWrong);
+
+        final wrongCount = rawWrong;
         final lastOutcome = data['lastOutcome'] as String? ?? '';
 
         statSolved += attempts;
-        statCorrect += correctCount;
-        if (wrongCount > 0 && lastOutcome == 'correct') {
+        statCorrect += rawCorrect;
+        if (wrongCount > 0 &&
+            (lastOutcome == 'correct' || data['isCorrect'] == true)) {
           rectifiedCount++;
+        }
+
+        final subId = _normalizeSubjectId(
+          (data['subjectId'] as String?) ?? resolvedSubjectsByQId[d.id],
+        );
+        if (subId.isNotEmpty && attempts > 0) {
+          final prev = bySubject[subId] ?? (solved: 0, correct: 0);
+          bySubject[subId] = (
+            solved: prev.solved + attempts,
+            correct: prev.correct + rawCorrect,
+          );
         }
 
         final lastAttemptRaw = data['lastAttemptedAt'];
         DateTime? attemptDate;
         if (lastAttemptRaw is Timestamp) {
-          attemptDate = lastAttemptRaw.toDate();
+          attemptDate =
+              lastAttemptRaw.toDate().toUtc().add(const Duration(hours: 6));
         } else if (lastAttemptRaw is String) {
           attemptDate = DateTime.tryParse(lastAttemptRaw);
         }
-        if (attemptDate != null &&
-            now.difference(attemptDate).inDays < 7 &&
-            now.difference(attemptDate).inDays >= 0) {
-          final weekdayIdx = (attemptDate.weekday - 1).clamp(0, 6);
-          weeklyCounts[weekdayIdx] += 1;
+        if (attemptDate != null) {
+          final attemptDay =
+              DateTime.utc(attemptDate.year, attemptDate.month, attemptDate.day);
+          final ageDays = todayBst.difference(attemptDay).inDays;
+          if (ageDays >= 0 && ageDays < 7) {
+            final weekdayIdx = (attemptDate.weekday - 1).clamp(0, 6);
+            weeklyCounts[weekdayIdx] += 1;
+          }
         }
       }
 
@@ -264,23 +325,18 @@ class AnalyticsController extends Notifier<AnalyticsState> {
       final overallAccuracy =
           totalSolved > 0 ? (totalCorrect / totalSolved).clamp(0.0, 1.0) : 0.0;
 
-      // Build subject performance list proportional to user's solved questions
+      // Authentic per-subject performance computed solely from real attempts
       final List<SubjectPerformance> subjects = [];
-      for (int i = 0; i < _bcsSubjectMeta.length; i++) {
-        final meta = _bcsSubjectMeta[i];
-        // Distribute solved across subjects deterministically if per-subject stats aren't tagged
-        final weight = (10 - (i % 5)) / 80.0;
-        final subSolved = totalSolved > 0
-            ? (totalSolved * weight).round().clamp(1, totalSolved)
-            : 0;
-        final subCorrect = subSolved > 0
-            ? (subSolved * overallAccuracy).round().clamp(0, subSolved)
-            : 0;
+      for (final meta in _bcsSubjectMeta) {
+        final subId = meta['id']!;
+        final bucket = bySubject[subId] ?? (solved: 0, correct: 0);
+        final subSolved = bucket.solved;
+        final subCorrect = bucket.correct.clamp(0, subSolved);
         final subAcc =
             subSolved > 0 ? (subCorrect / subSolved).clamp(0.0, 1.0) : 0.0;
         subjects.add(
           SubjectPerformance(
-            subjectId: meta['id']!,
+            subjectId: subId,
             name: meta['name']!,
             nameEn: meta['nameEn']!,
             solved: subSolved,

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -8,6 +7,8 @@ import 'package:medhavi_mobile/core/localization/app_strings.dart';
 import 'package:medhavi_mobile/core/localization/locale_controller.dart';
 import 'package:medhavi_mobile/core/services/preferences_service.dart';
 import 'package:medhavi_mobile/core/theme/theme_controller.dart';
+import 'package:medhavi_mobile/features/auth/presentation/controllers/auth_controller.dart';
+import 'package:medhavi_mobile/features/question_bank/data/datasources/question_remote_datasource.dart';
 import 'package:medhavi_mobile/features/app_update/presentation/controllers/app_update_controller.dart';
 import 'package:medhavi_mobile/features/app_update/presentation/widgets/app_update_dialog.dart';
 import 'package:medhavi_mobile/core/services/app_update_service.dart';
@@ -62,17 +63,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
     );
 
-    if (confirmed == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'ক্যাশ মেমোরি সফলভাবে পরিষ্কার করা হয়েছে।',
-            style: GoogleFonts.hindSiliguri(fontWeight: FontWeight.w600),
+    if (confirmed == true) {
+      await QuestionRemoteDataSourceImpl.clearOfflineCache();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'ক্যাশ মেমোরি সফলভাবে পরিষ্কার করা হয়েছে।',
+              style: GoogleFonts.hindSiliguri(fontWeight: FontWeight.w600),
+            ),
+            backgroundColor: AppColors.success,
+            behavior: SnackBarBehavior.floating,
           ),
-          backgroundColor: AppColors.success,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+        );
+      }
     }
   }
 
@@ -240,9 +244,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       onChanged: (val) {
                         if (val != null) {
                           setState(() => _selectedBatch = val);
-                          ref
-                              .read(preferencesServiceProvider)
-                              .setTargetBatch(val);
+                          ref.read(preferencesServiceProvider).setTargetBatch(
+                                val,
+                                uid: ref.read(currentUserProvider)?.uid,
+                              );
                         }
                       },
                     ),
@@ -311,7 +316,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ref
                           .read(preferencesServiceProvider)
                           .setHapticEnabled(val);
-                      if (val) HapticFeedback.mediumImpact();
+                      if (val) PreferencesService.mediumHaptic();
                     },
                   ),
                 ],

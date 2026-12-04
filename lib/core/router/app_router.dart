@@ -11,6 +11,7 @@ import 'package:medhavi_mobile/features/leaderboard/presentation/screens/leaderb
 import 'package:medhavi_mobile/features/analytics/presentation/screens/analytics_screen.dart';
 import 'package:medhavi_mobile/features/live_quiz/presentation/screens/live_quiz_hub_screen.dart';
 import 'package:medhavi_mobile/features/live_quiz/presentation/screens/active_quiz_screen.dart';
+import 'package:medhavi_mobile/features/live_quiz/presentation/screens/multiplayer_room_screen.dart';
 import 'package:medhavi_mobile/features/profile/presentation/screens/profile_screen.dart';
 import 'package:medhavi_mobile/features/settings/presentation/screens/settings_screen.dart';
 import 'package:medhavi_mobile/features/shell/presentation/screens/app_shell_scaffold.dart';
@@ -137,6 +138,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/live-quiz/exam',
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const ActiveQuizScreen(),
+      ),
+
+      // 8b. Multiplayer Live Quiz Room Screen
+      GoRoute(
+        path: '/live-quiz/room/:roomId',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) {
+          final roomId = state.pathParameters['roomId'] ?? '';
+          return MultiplayerRoomScreen(roomId: roomId);
+        },
       ),
 
       // 9. Profile Screen

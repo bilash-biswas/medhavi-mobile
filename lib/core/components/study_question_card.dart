@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:medhavi_mobile/core/constants/app_colors.dart';
 import 'package:medhavi_mobile/core/utils/bengali_numeral_converter.dart';
 import 'package:medhavi_mobile/core/components/katex_math_text.dart';
+import 'package:medhavi_mobile/core/services/preferences_service.dart';
 import 'package:medhavi_mobile/features/question_bank/domain/entities/question_entity.dart';
 
 /// Minimal Component-Based Question Card for Medhavi.
@@ -83,7 +84,7 @@ class _StudyQuestionCardState extends State<StudyQuestionCard> {
   }
 
   void _handleOptionClick(String optionId) {
-    HapticFeedback.lightImpact();
+    PreferencesService.lightHaptic();
     setState(() {
       _selectedOptionId = optionId;
       _isRevealed = true;
@@ -92,7 +93,7 @@ class _StudyQuestionCardState extends State<StudyQuestionCard> {
   }
 
   void _toggleReveal() {
-    HapticFeedback.selectionClick();
+    PreferencesService.selectionHaptic();
     setState(() {
       _isRevealed = !_isRevealed;
     });
@@ -139,7 +140,7 @@ class _StudyQuestionCardState extends State<StudyQuestionCard> {
           child: InkWell(
             borderRadius: BorderRadius.circular(14),
             onTap: () {
-              HapticFeedback.lightImpact();
+              PreferencesService.lightHaptic();
               setState(() => _isCompactExpanded = true);
             },
             child: Padding(
@@ -394,7 +395,7 @@ class _StudyQuestionCardState extends State<StudyQuestionCard> {
                   if (widget.isCompact) ...[
                     InkWell(
                       onTap: () {
-                        HapticFeedback.selectionClick();
+                        PreferencesService.selectionHaptic();
                         setState(() => _isCompactExpanded = false);
                       },
                       borderRadius: BorderRadius.circular(6),
@@ -679,7 +680,7 @@ class _StudyQuestionCardState extends State<StudyQuestionCard> {
                         ),
                         InkWell(
                           onTap: () {
-                            HapticFeedback.selectionClick();
+                            PreferencesService.selectionHaptic();
                             Clipboard.setData(
                                 ClipboardData(text: q.explanation));
                             ScaffoldMessenger.of(context).showSnackBar(

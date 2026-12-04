@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
+import 'package:medhavi_mobile/core/services/preferences_service.dart';
 
 /// Renders Bengali and English text with inline KaTeX formulas natively.
-/// Parses '$...$' and automatically normalizes raw LaTeX commands like \frac, \sqrt, \log, \le, ^2, ^\circ.
+/// Respects PreferencesService.katexNotifier so turning off KaTeX in Settings
+/// renders clean readable plain text immediately across the app.
 class KaTexMathText extends StatelessWidget {
   final String text;
   final TextStyle? style;
@@ -70,25 +72,29 @@ class KaTexMathText extends StatelessWidget {
 
     final defaultStyle = style ?? Theme.of(context).textTheme.bodyMedium!;
     final effectiveMathColor = mathColor ?? defaultStyle.color;
-
     final normalized = normalizeMathInput(text);
 
-    // Fast path if no math tokens exist
-    if (!normalized.contains(r'$') &&
-        !normalized.contains(r'\') &&
-        !normalized.contains('^')) {
-      return Text(
-        normalized,
-        style: defaultStyle,
-        textAlign: textAlign,
-      );
-    }
+    return ValueListenableBuilder<bool>(
+      valueListenable: PreferencesService.katexNotifier,
+      builder: (context, katexEnabled, _) {
+        if (!katexEnabled ||
+            (!normalized.contains(r'$') &&
+                !normalized.contains(r'\') &&
+                !normalized.contains('^'))) {
+          return Text(
+            normalized,
+            style: defaultStyle,
+            textAlign: textAlign,
+          );
+        }
 
-    final spans = _parseSpans(normalized, defaultStyle, effectiveMathColor);
+        final spans = _parseSpans(normalized, defaultStyle, effectiveMathColor);
 
-    return Text.rich(
-      TextSpan(children: spans),
-      textAlign: textAlign,
+        return Text.rich(
+          TextSpan(children: spans),
+          textAlign: textAlign,
+        );
+      },
     );
   }
 
@@ -147,7 +153,7 @@ class KaTexMathText extends StatelessWidget {
     Color? mathColor,
   ) {
     final spans = <InlineSpan>[];
-    final dollarRegex = RegExp(r'\$([^\$]+)\$');
+    final dollarRegex = RegExp(r'\$\$([\s\S]*?)\$\$|\$(?!\$|\s)([^\$\n]+?)(?<!\s)\$');
     int lastMatchEnd = 0;
 
     for (final match in dollarRegex.allMatches(raw)) {
@@ -156,7 +162,7 @@ class KaTexMathText extends StatelessWidget {
         spans.addAll(_parseUnwrappedSegment(plainText, defaultStyle, mathColor));
       }
 
-      final formula = match.group(1)?.trim() ?? '';
+      final formula = (match.group(1) ?? match.group(2) ?? '').trim();
       if (formula.isNotEmpty) {
         spans.add(
           WidgetSpan(

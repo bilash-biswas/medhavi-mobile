@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:medhavi_mobile/core/services/preferences_service.dart';
 import 'package:medhavi_mobile/features/question_bank/domain/entities/question_entity.dart';
 import 'package:medhavi_mobile/features/leaderboard/data/datasources/leaderboard_remote_datasource.dart';
 
@@ -94,18 +95,40 @@ class DailyChallengeRemoteDataSourceImpl
             .toList();
 
         if (questionIds.isNotEmpty) {
-          final fetched = <QuestionEntity>[];
-          for (final qId in questionIds) {
+          final Map<String, QuestionEntity> idMap = {};
+          const int batchSize = 30;
+          for (int i = 0; i < questionIds.length; i += batchSize) {
+            final end = (i + batchSize < questionIds.length)
+                ? i + batchSize
+                : questionIds.length;
+            final chunk = questionIds.sublist(i, end);
             try {
-              final qDoc = await _firestore.collection('questions').doc(qId).get();
-              if (qDoc.exists && qDoc.data() != null) {
-                final entity = QuestionEntity.fromFirestore(qDoc.id, qDoc.data()!);
-                if (entity.adminVerified) {
-                  fetched.add(entity);
-                }
+              final snap = await _firestore
+                  .collection('questions')
+                  .where(FieldPath.documentId, whereIn: chunk)
+                  .get();
+              for (final doc in snap.docs) {
+                final entity = QuestionEntity.fromFirestore(doc.id, doc.data());
+                if (entity.adminVerified) idMap[doc.id] = entity;
               }
-            } catch (_) {}
+            } catch (_) {
+              await Future.wait(chunk.map((qId) async {
+                try {
+                  final qDoc =
+                      await _firestore.collection('questions').doc(qId).get();
+                  if (qDoc.exists && qDoc.data() != null) {
+                    final entity =
+                        QuestionEntity.fromFirestore(qDoc.id, qDoc.data()!);
+                    if (entity.adminVerified) idMap[qId] = entity;
+                  }
+                } catch (_) {}
+              }));
+            }
           }
+          final fetched = questionIds
+              .where((id) => idMap.containsKey(id))
+              .map((id) => idMap[id]!)
+              .toList();
           if (fetched.length >= 5) {
             return fetched;
           }
@@ -164,16 +187,7 @@ class DailyChallengeRemoteDataSourceImpl
         } catch (_) {}
       }
 
-      // If successfully fetched 5 questions, try saving to Firestore for web/mobile sync
       if (selectedQuestions.length >= 5) {
-        try {
-          await _firestore.collection('dailyChallenges').doc(dateStr).set({
-            'id': dateStr,
-            'date': dateStr,
-            'questionIds': selectedQuestions.map((q) => q.id).toList(),
-            'createdAt': FieldValue.serverTimestamp(),
-          }, SetOptions(merge: true));
-        } catch (_) {}
         return selectedQuestions;
       }
     } catch (_) {}
@@ -676,7 +690,10 @@ class DailyChallengeRemoteDataSourceImpl
         scoreToAdd: score,
         questionsAttempted: totalQuestions,
         streakDays: newStreak,
-        targetBatch: userData['targetExam'] as String? ?? '৪৭তম বিসিএস ক্যাডার',
+        targetBatch: userData['targetExam'] as String? ??
+            PreferencesService.formatTargetBatchBn(
+              PreferencesService.targetBatchNotifier.value,
+            ),
       );
     } catch (_) {
       // non-blocking

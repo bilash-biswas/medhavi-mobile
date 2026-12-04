@@ -372,7 +372,6 @@ class _QuestionBankScreenState extends ConsumerState<QuestionBankScreen> {
       ),
       builder: (ctx) {
         final isDark = Theme.of(context).brightness == Brightness.dark;
-        final qbState = ref.read(questionBankControllerProvider);
         String selectedEra = 'all';
 
         return StatefulBuilder(

@@ -57,7 +57,7 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
 
     final totalQuestions = (qbState.subjectCounts['all'] ?? 0) > 0
         ? qbState.subjectCounts['all']!
-        : 5423;
+        : (qbState.totalMatchingCount > 0 ? qbState.totalMatchingCount : 5423);
     final userName = currentUser != null &&
             !currentUser.isAnonymous &&
             currentUser.displayName?.isNotEmpty == true
