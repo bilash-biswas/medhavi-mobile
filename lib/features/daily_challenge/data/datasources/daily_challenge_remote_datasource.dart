@@ -626,14 +626,58 @@ class DailyChallengeRemoteDataSourceImpl
     required int durationSeconds,
     required List<Map<String, dynamic>> answers,
   }) async {
-    // 1. Record Attempt in Firestore
+    // 1. Record Attempt in Firestore (unified schema matching Web & Desktop)
+    int answeredQuestions = 0;
+    int correctAnswers = 0;
+    int wrongAnswers = 0;
+    int skippedQuestions = 0;
+
+    for (final ans in answers) {
+      final sel = ans['selectedOptionId'];
+      if (sel != null && sel.toString().isNotEmpty) {
+        answeredQuestions++;
+        if (ans['isCorrect'] == true) {
+          correctAnswers++;
+        } else {
+          wrongAnswers++;
+        }
+      } else {
+        skippedQuestions++;
+      }
+    }
+
+    if (answers.isEmpty) {
+      answeredQuestions = totalQuestions;
+      correctAnswers = score.clamp(0, totalQuestions);
+      wrongAnswers = (totalQuestions - correctAnswers).clamp(0, totalQuestions);
+      skippedQuestions = 0;
+    }
+
+    final accuracy = answeredQuestions > 0
+        ? ((correctAnswers / answeredQuestions) * 100).round()
+        : 0;
+    final percentage = totalQuestions > 0
+        ? ((score.clamp(0, totalQuestions) / totalQuestions) * 100).round()
+        : 0;
+
     final attemptRef = _firestore.collection('attempts').doc();
     await attemptRef.set({
       'userId': userId,
+      'mode': 'daily',
       'type': 'daily',
       'date': dateStr,
+      'dailyDate': dateStr,
+      'mockTestId': 'daily_$dateStr',
       'score': score,
       'totalQuestions': totalQuestions,
+      'answeredQuestions': answeredQuestions,
+      'correctAnswers': correctAnswers,
+      'wrongAnswers': wrongAnswers,
+      'skippedQuestions': skippedQuestions,
+      'correctMark': 1,
+      'wrongMark': 0,
+      'accuracy': accuracy,
+      'percentage': percentage,
       'durationSeconds': durationSeconds,
       'answers': answers,
       'createdAt': FieldValue.serverTimestamp(),
