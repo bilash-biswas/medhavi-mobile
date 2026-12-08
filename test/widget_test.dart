@@ -13,7 +13,6 @@ import 'package:medhavi_mobile/features/practice/presentation/controllers/practi
 import 'package:medhavi_mobile/core/components/katex_math_text.dart';
 import 'package:medhavi_mobile/core/services/preferences_service.dart';
 import 'package:medhavi_mobile/features/daily_challenge/presentation/controllers/daily_challenge_controller.dart';
-import 'package:medhavi_mobile/features/daily_challenge/data/datasources/daily_challenge_remote_datasource.dart';
 
 void main() {
   group('BengaliNumeralConverter Tests', () {
@@ -365,55 +364,6 @@ void main() {
         selectedAnswers: {},
       );
       expect(state.score, 4);
-    });
-
-    test('rejects scraped Live MCQ placeholder explanations and unverified daily questions', () {
-      const placeholderQ = QuestionEntity(
-        id: 'bcs_10thbcs_017',
-        examId: 'exam_bcs',
-        subjectId: 'sub_bcs_bangla',
-        question: '‘আনারস’ এবং ‘চাবি’ শব্দ দুটি বাংলা ভাষা গ্রহণ করেছে -',
-        options: [
-          QuestionOption(id: 'a', text: 'দেশী ভাষা থেকে'),
-          QuestionOption(id: 'c', text: 'পর্তুগিজ ভাষা থেকে'),
-        ],
-        correctOptionId: 'c',
-        explanation:
-            'এই প্রশ্ন সহ কয়েক লাখ প্রশ্নের অথেনটিক ব্যাখ্যা দেখতে Live MCQ অ্যাপ ইন্সটল করুন।',
-        adminVerified: true,
-      );
-      const validQ = QuestionEntity(
-        id: 'bcs_46thbcs_4601',
-        examId: 'exam_bcs',
-        subjectId: 'sub_bcs_bangla',
-        question: 'চর্যাপদ কত সালে আবিষ্কৃত হয়?',
-        options: [
-          QuestionOption(id: 'a', text: '১৯০৭ সালে'),
-          QuestionOption(id: 'b', text: '১৯০৯ সালে'),
-        ],
-        correctOptionId: 'a',
-        explanation:
-            'মহামহোপাধ্যায় হরপ্রসাদ শাস্ত্রী ১৯০৭ সালে নেপালের রাজদরবারের রয়েল লাইব্রেরি থেকে চর্যাপদের মূল পুঁথি আবিষ্কার করেন।',
-        adminVerified: true,
-      );
-
-      expect(
-        DailyChallengeRemoteDataSourceImpl.isEligibleDailyQuestion(placeholderQ),
-        isFalse,
-      );
-      expect(
-        DailyChallengeRemoteDataSourceImpl.isEligibleDailyQuestion(validQ),
-        isTrue,
-      );
-      expect(
-        DailyChallengeRemoteDataSourceImpl.getDateSeed('2026-12-09'),
-        1162619050,
-      );
-      final batches = {
-        for (int i = 0; i < 5; i++)
-          DailyChallengeRemoteDataSourceImpl.getDailyBatchTagForPillar('2026-12-09', i),
-      };
-      expect(batches.length, 5);
     });
   });
 }

@@ -46,65 +46,19 @@ class DailyChallengeRemoteDataSourceImpl
 
   DailyChallengeRemoteDataSourceImpl(this._firestore);
 
-  /// Full 200-mark modern BCS batches where all 10 BPSC subjects have verified
-  /// questions with authentic explanations (matches Web DAILY_VERIFIED_BCS_BATCHES).
-  static const List<String> dailyVerifiedBcsBatches = [
-    '35th-bcs',
-    '36th-bcs',
-    '37th-bcs',
-    '38th-bcs',
-    '40th-bcs',
-    '41st-bcs',
-    '43rd-bcs',
-    '44th-bcs',
-    '45th-bcs',
-    '46th-bcs',
-    '47th-bcs',
-    '50th-bcs',
-  ];
-
-  static final RegExp _placeholderExplanationPattern = RegExp(
-    r'অ্যাপ(?:টি)?\s*ইন্?স্?টল|live\s*mcq\s*অ্যাপ|ব্যাখ্যা\s*দেখতে[\s\S]{0,80}(?:live\s*mcq|অ্যাপ)|install[\s\S]{0,40}live\s*mcq',
-    caseSensitive: false,
-  );
-
-  /// Detects scraped third-party app-install placeholder explanations.
-  static bool isScrapedPlaceholderExplanation(String? explanation) {
-    if (explanation == null || explanation.isEmpty) return false;
-    return _placeholderExplanationPattern.hasMatch(explanation);
-  }
-
-  /// Strict eligibility gate matching Web `isDailyChallengeEligibleQuestion`.
-  static bool isEligibleDailyQuestion(QuestionEntity q) {
-    if (!q.adminVerified) return false;
-    if (q.question.trim().length < 3) return false;
-    if (q.options.length < 2) return false;
-    if (q.correctOptionId.trim().isEmpty) return false;
-    final expl = q.explanation.trim();
-    if (expl.length < 10) return false;
-    if (isScrapedPlaceholderExplanation(expl)) return false;
-    return true;
-  }
-
-  /// Deterministic 32-bit signed hash matching Web `getDateSeed` identically.
-  static int getDateSeed(String dateStr) {
+  /// Deterministic hash matching Web implementation
+  int _getDateSeed(String dateStr) {
     int hash = 0;
     for (int i = 0; i < dateStr.length; i++) {
-      hash = ((hash << 5) - hash + dateStr.codeUnitAt(i)).toSigned(32);
+      hash = (hash << 5) - hash + dateStr.codeUnitAt(i);
+      hash |= 0;
     }
     return hash.abs();
   }
 
-  /// Deterministic batch tag rotation matching Web `getDailyBatchTagForPillar`.
-  static String getDailyBatchTagForPillar(String dateStr, int pillarIndex) {
-    final seed = getDateSeed(dateStr);
-    final idx = (seed + pillarIndex * 7) % dailyVerifiedBcsBatches.length;
-    return dailyVerifiedBcsBatches[idx];
-  }
-
   /// 5 Core BPSC Subject Pillars matching Web
   List<String> _getDailySubjectPillars(String dateStr) {
-    final seed = getDateSeed(dateStr);
+    final seed = _getDateSeed(dateStr);
     final p1 = seed % 2 == 0 ? 'sub_bcs_bangla' : 'sub_bcs_english';
     final p2 = 'sub_bcs_bd_affairs';
     final p3 = (seed >> 2) % 2 == 0 ? 'sub_bcs_intl_affairs' : 'sub_bcs_geography';
@@ -154,10 +108,8 @@ class DailyChallengeRemoteDataSourceImpl
                   .where(FieldPath.documentId, whereIn: chunk)
                   .get();
               for (final doc in snap.docs) {
-                final data = doc.data();
-                if (data['status'] != 'published') continue;
-                final entity = QuestionEntity.fromFirestore(doc.id, data);
-                if (isEligibleDailyQuestion(entity)) idMap[doc.id] = entity;
+                final entity = QuestionEntity.fromFirestore(doc.id, doc.data());
+                if (entity.adminVerified) idMap[doc.id] = entity;
               }
             } catch (_) {
               await Future.wait(chunk.map((qId) async {
@@ -165,11 +117,9 @@ class DailyChallengeRemoteDataSourceImpl
                   final qDoc =
                       await _firestore.collection('questions').doc(qId).get();
                   if (qDoc.exists && qDoc.data() != null) {
-                    final data = qDoc.data()!;
-                    if (data['status'] != 'published') return;
                     final entity =
-                        QuestionEntity.fromFirestore(qDoc.id, data);
-                    if (isEligibleDailyQuestion(entity)) idMap[qId] = entity;
+                        QuestionEntity.fromFirestore(qDoc.id, qDoc.data()!);
+                    if (entity.adminVerified) idMap[qId] = entity;
                   }
                 } catch (_) {}
               }));
@@ -188,74 +138,49 @@ class DailyChallengeRemoteDataSourceImpl
 
     // 2. Generate deterministically across 5 pillars from Firestore if quota/network permits
     final pillars = _getDailySubjectPillars(dateStr);
-    final seed = getDateSeed(dateStr);
+    final seed = _getDateSeed(dateStr);
     final selectedQuestions = <QuestionEntity>[];
 
     try {
       for (int i = 0; i < pillars.length; i++) {
         final subjectId = pillars[i];
-        final batchTag = getDailyBatchTagForPillar(dateStr, i);
         try {
-          // Primary query: rotates across verified modern BCS batches using the existing
-          // (status, subjectId, adminVerified, tags) composite index.
-          final batchSnap = await _firestore
+          final snap = await _firestore
               .collection('questions')
               .where('status', isEqualTo: 'published')
               .where('subjectId', isEqualTo: subjectId)
-              .where('adminVerified', isEqualTo: true)
-              .where('tags', arrayContains: batchTag)
-              .limit(30)
+              .limit(25)
               .get();
 
-          var eligible = batchSnap.docs
+          if (snap.docs.isEmpty) continue;
+
+          final docs = snap.docs
               .map((d) => QuestionEntity.fromFirestore(d.id, d.data()))
-              .where(isEligibleDailyQuestion)
               .toList();
 
-          // Secondary fallback if that batch has no eligible verified question for this subject
-          if (eligible.isEmpty) {
-            final broadSnap = await _firestore
-                .collection('questions')
-                .where('status', isEqualTo: 'published')
-                .where('adminVerified', isEqualTo: true)
-                .where('subjectId', isEqualTo: subjectId)
-                .limit(60)
-                .get();
+          final verified = docs.where((q) => q.adminVerified).toList();
+          if (verified.isEmpty) continue;
 
-            eligible = broadSnap.docs
-                .map((d) => QuestionEntity.fromFirestore(d.id, d.data()))
-                .where(isEligibleDailyQuestion)
-                .toList();
-          }
-
-          if (eligible.isEmpty) continue;
-
-          final pickIndex = (seed + i * 13) % eligible.length;
-          final picked = eligible[pickIndex];
-          if (!selectedQuestions.any((q) => q.id == picked.id)) {
-            selectedQuestions.add(picked);
-          }
+          final pickIndex = (seed + i * 13) % verified.length;
+          selectedQuestions.add(verified[pickIndex]);
         } catch (_) {}
       }
 
       // Fallback if less than 5 questions from pillars
       if (selectedQuestions.length < 5) {
         try {
-          final fallbackBatch = getDailyBatchTagForPillar(dateStr, 5);
           final fallbackSnap = await _firestore
               .collection('questions')
               .where('status', isEqualTo: 'published')
               .where('adminVerified', isEqualTo: true)
-              .where('tags', arrayContains: fallbackBatch)
-              .limit(25)
+              .limit(15)
               .get();
 
           final existingIds = selectedQuestions.map((q) => q.id).toSet();
           for (final d in fallbackSnap.docs) {
             final entity = QuestionEntity.fromFirestore(d.id, d.data());
-            if (!existingIds.contains(d.id) && isEligibleDailyQuestion(entity)) {
+            if (!existingIds.contains(d.id) && entity.adminVerified) {
               selectedQuestions.add(entity);
-              existingIds.add(d.id);
               if (selectedQuestions.length >= 5) break;
             }
           }
